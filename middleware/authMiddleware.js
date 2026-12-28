@@ -28,15 +28,31 @@ async function verifyFirebaseToken(token) {
     crypto.createPublicKey(cert), Buffer.from(parts[2], 'base64url'));
   return ok ? payload : null;
 }
-const protect = async (req, res, next) => {
+async function authenticate(req) {
   const token = req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.slice(7) : null;
-  if (!token) return res.status(401).json({ message: 'Non autorisé.' });
-  let decoded;
-  try { decoded = await verifyFirebaseToken(token); } catch { decoded = null; }
-  if (!decoded) return res.status(401).json({ message: 'Token invalide ou session expirée. Reconnecte-toi.' });
+  if (!token) return null;
+  try { return await verifyFirebaseToken(token); } catch { return null; }
+}
+function buildUser(decoded) {
   const email = decoded.email.toLowerCase();
-  if (!ALLOWED_EMAILS.includes(email)) return res.status(403).json({ message: "Accès refusé. Ce compte n'est pas autorisé sur Narvalo." });
-  req.admin = { email, username: email.split('@')[0], name: decoded.name || email.split('@')[0], avatar: decoded.picture || null, uid: decoded.user_id || decoded.sub, isAdmin: isAdminEmail(email), isSuperAdmin: true };
+  const isAdmin = isAdminEmail(email);
+  return { email, username: email.split('@')[0], name: decoded.name || email.split('@')[0], avatar: decoded.picture || null, uid: decoded.user_id || decoded.sub, isAdmin, role: isAdmin ? 'admin' : 'member', isSuperAdmin: isAdmin };
+}
+/* Membre : tout compte Firebase vérifié peut se connecter et commenter. */
+const protectUser = async (req, res, next) => {
+  const decoded = await authenticate(req);
+  if (!decoded) return res.status(401).json({ message: 'Connecte-toi pour continuer.' });
+  req.user = buildUser(decoded);
   next();
 };
-module.exports = { protect, verifyFirebaseToken, ALLOWED_EMAILS, isAdminEmail };
+/* Admin : réservé aux 3 comptes de la liste blanche. */
+const protect = async (req, res, next) => {
+  const decoded = await authenticate(req);
+  if (!decoded) return res.status(401).json({ message: 'Non autorisé.' });
+  const user = buildUser(decoded);
+  if (!user.isAdmin) return res.status(403).json({ message: "Accès refusé. Cette action est réservée aux admins Narvalo." });
+  req.user = user;
+  req.admin = user;
+  next();
+};
+module.exports = { protect, protectUser, verifyFirebaseToken, ALLOWED_EMAILS, isAdminEmail };

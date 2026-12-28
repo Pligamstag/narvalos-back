@@ -6,7 +6,7 @@
 const express = require('express');
 const mongoose = require('mongoose');
 const Comment = require('../models/Comment');
-const { protect, isAdminEmail } = require('../middleware/authMiddleware');
+const { protectUser, isAdminEmail } = require('../middleware/authMiddleware');
 
 const router = express.Router();
 const isId = id => mongoose.Types.ObjectId.isValid(id);
@@ -20,12 +20,12 @@ function cleanContent(req, res, max = 1000) {
 
 function authorFields(req) {
   return {
-    author: req.admin.name || req.admin.username || req.admin.email.split('@')[0],
-    email: req.admin.email,
-    uid: req.admin.uid,
-    authorId: req.admin.uid,
-    authorAvatar: req.admin.avatar || null,
-    isAdmin: !!req.admin.isAdmin,
+    author: req.user.name || req.user.username || req.user.email.split('@')[0],
+    email: req.user.email,
+    uid: req.user.uid,
+    authorId: req.user.uid,
+    authorAvatar: req.user.avatar || null,
+    isAdmin: !!req.user.isAdmin,
   };
 }
 
@@ -63,7 +63,7 @@ router.get('/:postId', async (req, res) => {
 });
 
 /* POST créer un commentaire */
-router.post('/:postId', protect, async (req, res) => {
+router.post('/:postId', protectUser, async (req, res) => {
   if (!isId(req.params.postId)) return res.status(400).json({ message: 'Post introuvable.' });
   const content = cleanContent(req, res);
   if (!content) return;
@@ -81,7 +81,7 @@ router.post('/:postId', protect, async (req, res) => {
 });
 
 /* POST répondre à un commentaire */
-router.post('/:commentId/reply', protect, async (req, res) => {
+router.post('/:commentId/reply', protectUser, async (req, res) => {
   if (!isId(req.params.commentId)) return res.status(400).json({ message: 'Commentaire introuvable.' });
   const content = cleanContent(req, res);
   if (!content) return;
@@ -105,20 +105,20 @@ router.post('/:commentId/reply', protect, async (req, res) => {
 });
 
 /* POST liker / déliker */
-router.post('/:commentId/like', protect, async (req, res) => {
+router.post('/:commentId/like', protectUser, async (req, res) => {
   if (!isId(req.params.commentId)) return res.status(400).json({ message: 'Commentaire introuvable.' });
   try {
     const comment = await Comment.findById(req.params.commentId);
     if (!comment) return res.status(404).json({ message: 'Commentaire introuvable.' });
     comment.likedBy = comment.likedBy || [];
-    const hasLiked = comment.likedBy.includes(req.admin.uid);
+    const hasLiked = comment.likedBy.includes(req.user.uid);
     comment.likedBy = hasLiked
-      ? comment.likedBy.filter(id => id !== req.admin.uid)
-      : [...comment.likedBy, req.admin.uid];
+      ? comment.likedBy.filter(id => id !== req.user.uid)
+      : [...comment.likedBy, req.user.uid];
     comment.likes = comment.likedBy.length;
     await comment.save();
     req.app.get('io')?.to(`post_${comment.postId}`).emit('comment_liked', {
-      commentId: req.params.commentId, likes: comment.likes, uid: req.admin.uid, liked: !hasLiked,
+      commentId: req.params.commentId, likes: comment.likes, uid: req.user.uid, liked: !hasLiked,
     });
     res.json({ likes: comment.likes, liked: !hasLiked });
   } catch (err) {
@@ -128,14 +128,14 @@ router.post('/:commentId/like', protect, async (req, res) => {
 });
 
 /* DELETE supprimer son commentaire (ou admin), réponses incluses */
-router.delete('/:commentId', protect, async (req, res) => {
+router.delete('/:commentId', protectUser, async (req, res) => {
   if (!isId(req.params.commentId)) return res.status(400).json({ message: 'Commentaire introuvable.' });
   try {
     const comment = await Comment.findById(req.params.commentId);
     if (!comment) return res.status(404).json({ message: 'Commentaire introuvable.' });
-    const isOwn = comment.uid === req.admin.uid || comment.authorId === req.admin.uid
-      || comment.email === req.admin.email;
-    if (!isOwn && !req.admin.isSuperAdmin) return res.status(403).json({ message: 'Tu ne peux supprimer que tes propres commentaires.' });
+    const isOwn = comment.uid === req.user.uid || comment.authorId === req.user.uid
+      || comment.email === req.user.email;
+    if (!isOwn && !req.user.isAdmin) return res.status(403).json({ message: 'Tu ne peux supprimer que tes propres commentaires.' });
     await Comment.deleteMany({ parentId: req.params.commentId });
     await Comment.findByIdAndDelete(req.params.commentId);
     req.app.get('io')?.to(`post_${comment.postId}`).emit('comment_deleted', { commentId: req.params.commentId });
