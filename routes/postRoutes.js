@@ -5,17 +5,23 @@
 const express = require('express');
 const Post = require('../models/Post');
 const Comment = require('../models/Comment');
-const { protect, isAdminEmail } = require('../middleware/authMiddleware');
+const { protect } = require('../middleware/authMiddleware');
+const { loadAdminProfilesByEmail, enrichPost } = require('../utils/adminProfile');
 
 const router = express.Router();
 
-/* Vue publique : badge admin dérivé de la liste blanche, email jamais exposé. */
-function publicPost(post) {
-  if (!post) return post;
-  const obj = typeof post.toObject === 'function' ? post.toObject() : { ...post };
-  const { authorEmail, ...rest } = obj;
-  const admin = isAdminEmail(authorEmail);
-  return { ...rest, authorIsAdmin: admin, authorRole: admin ? 'admin' : null };
+/* Vue publique : auteur = profil Admin/L'équipe recalculé à la lecture,
+   badge admin, email jamais exposé. */
+function publicPost(post, profilesByEmail, req) {
+  return enrichPost(post, profilesByEmail, req);
+}
+async function publicPosts(posts, req) {
+  const profilesByEmail = await loadAdminProfilesByEmail(posts.map(p => p.authorEmail));
+  return posts.map(p => publicPost(p, profilesByEmail, req));
+}
+async function publicOnePost(post, req) {
+  const profilesByEmail = await loadAdminProfilesByEmail([post?.authorEmail]);
+  return publicPost(post, profilesByEmail, req);
 }
 
 /* ── GET tous les posts (public) ── */
@@ -33,7 +39,7 @@ router.get('/', async (req, res) => {
       .limit(parseInt(limit))
       .select('-content');
 
-    res.json({ posts: posts.map(publicPost), total, page: parseInt(page), limit: parseInt(limit) });
+    res.json({ posts: await publicPosts(posts, req), total, page: parseInt(page), limit: parseInt(limit) });
   } catch (err) {
     console.error('GET posts error:', err);
     res.status(500).json({ message: 'Erreur serveur.' });
@@ -45,7 +51,7 @@ router.get('/:id', async (req, res) => {
   try {
     const post = await Post.findById(req.params.id);
     if (!post) return res.status(404).json({ message: 'Post introuvable.' });
-    res.json(publicPost(post));
+    res.json(await publicOnePost(post, req));
   } catch (err) {
     res.status(500).json({ message: 'Erreur serveur.' });
   }
@@ -130,10 +136,11 @@ router.post('/', protect, async (req, res) => {
       publishedAt: publishedAt || new Date()
     });
 
+    const pub = await publicOnePost(post, req);
     const io = req.app.get('io');
-    if (io) io.emit('post_published', { post: publicPost(post) });
+    if (io) io.emit('post_published', { post: pub });
 
-    res.status(201).json(publicPost(post));
+    res.status(201).json(pub);
   } catch (err) {
     console.error('Create post error:', err);
     res.status(500).json({ message: 'Erreur serveur.' });
@@ -156,7 +163,7 @@ router.put('/:id', protect, async (req, res) => {
       { new: true, runValidators: true }
     );
 
-    res.json(publicPost(updated));
+    res.json(await publicOnePost(updated, req));
   } catch (err) {
     res.status(500).json({ message: 'Erreur serveur.' });
   }

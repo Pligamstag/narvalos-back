@@ -6,7 +6,8 @@
 const express = require('express');
 const mongoose = require('mongoose');
 const Comment = require('../models/Comment');
-const { protectUser, isAdminEmail } = require('../middleware/authMiddleware');
+const { protectUser } = require('../middleware/authMiddleware');
+const { loadAdminProfilesByEmail, enrichComment } = require('../utils/adminProfile');
 
 const router = express.Router();
 const isId = id => mongoose.Types.ObjectId.isValid(id);
@@ -29,13 +30,10 @@ function authorFields(req) {
   };
 }
 
-/* Vue publique : rôle admin dérivé de la liste blanche, email jamais exposé.
-   Les anciens commentaires sont couverts car le rôle est recalculé à la lecture. */
-function publicComment(c) {
-  if (!c) return c;
-  const { email, ...rest } = c;
-  const admin = isAdminEmail(email);
-  return { ...rest, isAdmin: admin, authorRole: admin ? 'admin' : null };
+/* Vue publique : profil admin = profil Admin/L'équipe, recalculé à la
+   lecture (anciens commentaires inclus), email jamais exposé. */
+function publicComment(c, profilesByEmail, req) {
+  return enrichComment(c, profilesByEmail, req);
 }
 
 /* GET tous les commentaires d'un post, du plus ancien au plus récent,
@@ -55,7 +53,16 @@ router.get('/:postId', async (req, res) => {
       c.replies = [...c.legacyReplies.filter(r => r && r.content), ...c.replies];
       delete c.legacyReplies;
     }
-    res.json(roots.map(c => ({ ...publicComment(c), replies: (c.replies || []).map(publicComment) })));
+    const emails = [];
+    for (const c of roots) {
+      emails.push(c.email);
+      for (const r of c.replies || []) emails.push(r.email);
+    }
+    const profilesByEmail = await loadAdminProfilesByEmail(emails);
+    res.json(roots.map(c => ({
+      ...publicComment(c, profilesByEmail, req),
+      replies: (c.replies || []).map(r => publicComment(r, profilesByEmail, req)),
+    })));
   } catch (err) {
     console.error('GET comments error:', err.message);
     res.status(500).json({ message: 'Impossible de charger les commentaires.' });
@@ -71,7 +78,8 @@ router.post('/:postId', protectUser, async (req, res) => {
     const comment = await Comment.create({
       postId: req.params.postId, content, parentId: null, ...authorFields(req),
     });
-    const populated = { ...publicComment(comment.toObject()), replies: [] };
+    const profilesByEmail = await loadAdminProfilesByEmail([req.user.email]);
+    const populated = { ...publicComment(comment.toObject(), profilesByEmail, req), replies: [] };
     req.app.get('io')?.to(`post_${req.params.postId}`).emit('comment_added', populated);
     res.status(201).json(populated);
   } catch (err) {
@@ -93,7 +101,8 @@ router.post('/:commentId/reply', protectUser, async (req, res) => {
       parentId: parent.parentId || parent._id, // fil à un seul niveau, lisible
       ...authorFields(req),
     });
-    const out = publicComment(reply.toObject());
+    const profilesByEmail = await loadAdminProfilesByEmail([req.user.email]);
+    const out = publicComment(reply.toObject(), profilesByEmail, req);
     req.app.get('io')?.to(`post_${parent.postId}`).emit('reply_added', {
       commentId: String(parent.parentId || parent._id), reply: out,
     });
