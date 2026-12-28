@@ -9,7 +9,7 @@ const Admin   = require('../models/Admin');
 const { protect } = require('../middleware/authMiddleware'); // ← nom mis à jour
 
 const router = express.Router();
-const JWT_SECRET  = process.env.JWT_SECRET  || 'changez_ce_secret_en_prod_!!!';
+const JWT_SECRET = process.env.JWT_SECRET;
 const JWT_EXPIRES = process.env.JWT_EXPIRES || '8h';
 
 /**
@@ -18,6 +18,9 @@ const JWT_EXPIRES = process.env.JWT_EXPIRES || '8h';
  * Retourne un JWT si les identifiants sont valides.
  */
 router.post('/login', async (req, res) => {
+  if (!JWT_SECRET) {
+    return res.status(500).json({ message: 'Configuration serveur incomplète.' });
+  }
   const { username, password } = req.body;
 
   if (!username || !password) {

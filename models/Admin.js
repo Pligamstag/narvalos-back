@@ -3,7 +3,6 @@
  * Modèle Mongoose pour les administrateurs.
  * Les mots de passe sont hashés avec bcrypt.
  *
- * ⚠️  CHANGER LES MOTS DE PASSE PAR DÉFAUT avant de déployer !
  */
 
 const mongoose = require('mongoose');
@@ -27,21 +26,5 @@ AdminSchema.methods.comparePassword = function (candidate) {
   return bcrypt.compare(candidate, this.password);
 };
 
-// ── Seed : 4 admins par défaut ──
-AdminSchema.statics.seedDefaults = async function () {
-  const defaults = [
-    { username: 'Samy', password: 'SamSamELPligamstag455108' },  // ← CHANGER
-    { username: 'Lucie', password: '1234' },  // ← CHANGER
-    { username: 'Killian', password: '1234' },  // ← CHANGER
-  ];
-
-  for (const d of defaults) {
-    const exists = await this.findOne({ username: d.username });
-    if (!exists) {
-      await new this(d).save();
-      console.log(`   → Admin créé : ${d.username}`);
-    }
-  }
-};
 
 module.exports = mongoose.model('Admin', AdminSchema);

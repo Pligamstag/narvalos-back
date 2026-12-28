@@ -3,7 +3,6 @@ require('dotenv').config();
 const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
-const path = require('path');
 const http = require('http');
 const { Server } = require('socket.io');
 
@@ -57,6 +56,7 @@ let onlineUsers = 0;
 
 io.on('connection', (socket) => {
   onlineUsers++;
+  app.set('onlineUsers', onlineUsers);
   io.emit('online_count', onlineUsers);
   console.log(`✅ Utilisateur connecté (${onlineUsers} en ligne)`);
 
@@ -74,6 +74,7 @@ io.on('connection', (socket) => {
 
   socket.on('disconnect', () => {
     onlineUsers = Math.max(0, onlineUsers - 1);
+    app.set('onlineUsers', onlineUsers);
     io.emit('online_count', onlineUsers);
     console.log(`❌ Utilisateur déconnecté (${onlineUsers} en ligne)`);
   });
@@ -82,12 +83,12 @@ io.on('connection', (socket) => {
 // Stocker onlineUsers dans app pour statsRoutes
 app.set('onlineUsers', onlineUsers);
 
-mongoose.connect(process.env.MONGO_URI || 'mongodb://localhost:27017/narvalos')
-  .then(() => {
-    console.log('✅ MongoDB connecté');
-    server.listen(PORT, () => console.log(`🚀 Les Narvalos sur http://localhost:${PORT}`));
-  })
-  .catch(err => { 
-    console.error('❌ Erreur MongoDB:', err.message); 
-    process.exit(1); 
-  });
+server.listen(PORT, () => console.log(`🚀 Les Narvalos sur http://localhost:${PORT}`));
+
+if (!process.env.MONGO_URI) {
+  console.error('❌ MONGO_URI manquante : définir la variable sur Render (Environment). API en mode dégradé, voir /api/health.');
+} else {
+  mongoose.connect(process.env.MONGO_URI, { serverSelectionTimeoutMS: 10000 })
+    .then(() => console.log('✅ MongoDB connecté'))
+    .catch(err => console.error('❌ Erreur MongoDB:', err.message));
+}
