@@ -6,7 +6,7 @@
 const express = require('express');
 const mongoose = require('mongoose');
 const Comment = require('../models/Comment');
-const { protect } = require('../middleware/authMiddleware');
+const { protect, isAdminEmail } = require('../middleware/authMiddleware');
 
 const router = express.Router();
 const isId = id => mongoose.Types.ObjectId.isValid(id);
@@ -25,7 +25,17 @@ function authorFields(req) {
     uid: req.admin.uid,
     authorId: req.admin.uid,
     authorAvatar: req.admin.avatar || null,
+    isAdmin: !!req.admin.isAdmin,
   };
+}
+
+/* Vue publique : rôle admin dérivé de la liste blanche, email jamais exposé.
+   Les anciens commentaires sont couverts car le rôle est recalculé à la lecture. */
+function publicComment(c) {
+  if (!c) return c;
+  const { email, ...rest } = c;
+  const admin = isAdminEmail(email);
+  return { ...rest, isAdmin: admin, authorRole: admin ? 'admin' : null };
 }
 
 /* GET tous les commentaires d'un post, du plus ancien au plus récent,
@@ -45,7 +55,7 @@ router.get('/:postId', async (req, res) => {
       c.replies = [...c.legacyReplies.filter(r => r && r.content), ...c.replies];
       delete c.legacyReplies;
     }
-    res.json(roots);
+    res.json(roots.map(c => ({ ...publicComment(c), replies: (c.replies || []).map(publicComment) })));
   } catch (err) {
     console.error('GET comments error:', err.message);
     res.status(500).json({ message: 'Impossible de charger les commentaires.' });
@@ -61,7 +71,7 @@ router.post('/:postId', protect, async (req, res) => {
     const comment = await Comment.create({
       postId: req.params.postId, content, parentId: null, ...authorFields(req),
     });
-    const populated = { ...comment.toObject(), replies: [] };
+    const populated = { ...publicComment(comment.toObject()), replies: [] };
     req.app.get('io')?.to(`post_${req.params.postId}`).emit('comment_added', populated);
     res.status(201).json(populated);
   } catch (err) {
@@ -83,7 +93,7 @@ router.post('/:commentId/reply', protect, async (req, res) => {
       parentId: parent.parentId || parent._id, // fil à un seul niveau, lisible
       ...authorFields(req),
     });
-    const out = reply.toObject();
+    const out = publicComment(reply.toObject());
     req.app.get('io')?.to(`post_${parent.postId}`).emit('reply_added', {
       commentId: String(parent.parentId || parent._id), reply: out,
     });

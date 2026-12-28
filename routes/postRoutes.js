@@ -5,9 +5,18 @@
 const express = require('express');
 const Post = require('../models/Post');
 const Comment = require('../models/Comment');
-const { protect } = require('../middleware/authMiddleware');
+const { protect, isAdminEmail } = require('../middleware/authMiddleware');
 
 const router = express.Router();
+
+/* Vue publique : badge admin dérivé de la liste blanche, email jamais exposé. */
+function publicPost(post) {
+  if (!post) return post;
+  const obj = typeof post.toObject === 'function' ? post.toObject() : { ...post };
+  const { authorEmail, ...rest } = obj;
+  const admin = isAdminEmail(authorEmail);
+  return { ...rest, authorIsAdmin: admin, authorRole: admin ? 'admin' : null };
+}
 
 /* ── GET tous les posts (public) ── */
 router.get('/', async (req, res) => {
@@ -24,7 +33,7 @@ router.get('/', async (req, res) => {
       .limit(parseInt(limit))
       .select('-content');
 
-    res.json({ posts, total, page: parseInt(page), limit: parseInt(limit) });
+    res.json({ posts: posts.map(publicPost), total, page: parseInt(page), limit: parseInt(limit) });
   } catch (err) {
     console.error('GET posts error:', err);
     res.status(500).json({ message: 'Erreur serveur.' });
@@ -36,7 +45,7 @@ router.get('/:id', async (req, res) => {
   try {
     const post = await Post.findById(req.params.id);
     if (!post) return res.status(404).json({ message: 'Post introuvable.' });
-    res.json(post);
+    res.json(publicPost(post));
   } catch (err) {
     res.status(500).json({ message: 'Erreur serveur.' });
   }
@@ -122,9 +131,9 @@ router.post('/', protect, async (req, res) => {
     });
 
     const io = req.app.get('io');
-    if (io) io.emit('post_published', { post });
+    if (io) io.emit('post_published', { post: publicPost(post) });
 
-    res.status(201).json(post);
+    res.status(201).json(publicPost(post));
   } catch (err) {
     console.error('Create post error:', err);
     res.status(500).json({ message: 'Erreur serveur.' });
@@ -147,7 +156,7 @@ router.put('/:id', protect, async (req, res) => {
       { new: true, runValidators: true }
     );
 
-    res.json(updated);
+    res.json(publicPost(updated));
   } catch (err) {
     res.status(500).json({ message: 'Erreur serveur.' });
   }

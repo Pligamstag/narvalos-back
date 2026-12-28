@@ -26,6 +26,7 @@ const CommentSchema = new mongoose.Schema({
   parentId:  { type: mongoose.Schema.Types.ObjectId, ref: 'Comment', default: null, index: true },
   authorId:  { type: String, default: null },
   authorAvatar: { type: String, default: null },
+  isAdmin:   { type: Boolean, default: false },
   createdAt: { type: Date, default: Date.now },
 }, { versionKey: false });
 
