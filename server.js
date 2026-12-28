@@ -37,7 +37,7 @@ app.use(cors({
 
 app.use(express.json({ limit: '5mb' }));
 app.use(express.urlencoded({ extended: true }));
-app.use(express.static(path.join(__dirname, './')));
+// Ne jamais servir le dépôt backend en statique (fichiers serveur, config).
 
 app.set('io', io);
 
@@ -48,7 +48,9 @@ app.use('/api/profiles', profileRoutes);
 app.use('/api/comments', commentRoutes);
 app.use('/api/stats', statsRoutes);
 
-app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
+app.get('/', (req, res) => res.json({ status: 'ok', service: 'narvalos-back' }));
+app.get('/api/health', (req, res) => res.json({ status: mongoose.connection.readyState === 1 ? 'ok' : 'degraded', database: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected' }));
+app.use('/api', (req, res) => res.status(404).json({ message: 'Route API introuvable.' }));
 
 // WebSocket avec compteur online
 let onlineUsers = 0;
