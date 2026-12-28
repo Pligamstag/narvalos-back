@@ -40,6 +40,18 @@ app.use(express.urlencoded({ extended: true }));
 
 app.set('io', io);
 
+// Santé toujours accessible, même base déconnectée.
+app.get('/api/health', (req, res) => res.json({ status: mongoose.connection.readyState === 1 ? 'ok' : 'degraded', database: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected' }));
+
+// Sans Mongo, répondre vite en 503 au lieu de laisser Mongoose bufferiser
+// les requêtes jusqu'au timeout du front (écran « serveur met trop de temps »).
+app.use('/api', (req, res, next) => {
+  if (mongoose.connection.readyState !== 1) {
+    return res.status(503).json({ message: 'Base de données momentanément indisponible, réessaie dans quelques instants.' });
+  }
+  next();
+});
+
 // Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/posts', postRoutes);
@@ -48,7 +60,6 @@ app.use('/api/comments', commentRoutes);
 app.use('/api/stats', statsRoutes);
 
 app.get('/', (req, res) => res.json({ status: 'ok', service: 'narvalos-back' }));
-app.get('/api/health', (req, res) => res.json({ status: mongoose.connection.readyState === 1 ? 'ok' : 'degraded', database: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected' }));
 app.use('/api', (req, res) => res.status(404).json({ message: 'Route API introuvable.' }));
 
 // WebSocket avec compteur online
@@ -85,10 +96,24 @@ app.set('onlineUsers', onlineUsers);
 
 server.listen(PORT, () => console.log(`🚀 Les Narvalos sur http://localhost:${PORT}`));
 
-if (!process.env.MONGO_URI) {
-  console.error('❌ MONGO_URI manquante : définir la variable sur Render (Environment). API en mode dégradé, voir /api/health.');
-} else {
+let mongoConnecting = false;
+function connectMongo() {
+  if (!process.env.MONGO_URI) {
+    console.error('❌ MONGO_URI manquante : définir la variable sur Render (Environment). API en mode dégradé, voir /api/health.');
+    return;
+  }
+  if (mongoConnecting || mongoose.connection.readyState === 1) return;
+  mongoConnecting = true;
   mongoose.connect(process.env.MONGO_URI, { serverSelectionTimeoutMS: 10000 })
     .then(() => console.log('✅ MongoDB connecté'))
-    .catch(err => console.error('❌ Erreur MongoDB:', err.message));
+    .catch(err => {
+      console.error('❌ Erreur MongoDB:', err.message, '— nouvel essai dans 15 s');
+      setTimeout(connectMongo, 15000);
+    })
+    .finally(() => { mongoConnecting = false; });
 }
+mongoose.connection.on('disconnected', () => {
+  console.error('❌ MongoDB déconnecté — reconnexion dans 15 s');
+  setTimeout(connectMongo, 15000);
+});
+connectMongo();
