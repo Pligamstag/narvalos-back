@@ -26,6 +26,7 @@ router.get('/', async (req, res) => {
 
     res.json({ posts, total, page: parseInt(page), limit: parseInt(limit) });
   } catch (err) {
+    console.error('GET posts error:', err);
     res.status(500).json({ message: 'Erreur serveur.' });
   }
 });

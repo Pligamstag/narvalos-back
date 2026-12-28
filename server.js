@@ -6,6 +6,10 @@ const cors = require('cors');
 const http = require('http');
 const { Server } = require('socket.io');
 
+// Ne pas bloquer les requêtes sur la création automatique des index au
+// démarrage (base neuve/resetée): les index se créent hors chemin critique.
+mongoose.set('autoIndex', false);
+
 const authRoutes = require('./routes/authRoutes');
 const postRoutes = require('./routes/postRoutes');
 const profileRoutes = require('./routes/profileRoutes');
@@ -40,8 +44,26 @@ app.use(express.urlencoded({ extended: true }));
 
 app.set('io', io);
 
-// Santé toujours accessible, même base déconnectée.
-app.get('/api/health', (req, res) => res.json({ status: mongoose.connection.readyState === 1 ? 'ok' : 'degraded', database: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected' }));
+// Santé toujours accessible, même base déconnectée. Le diagnostic vérifie
+// une vraie lecture (ping + comptages), pas seulement l'état de connexion:
+// « connected » avec des routes en 500 doit se voir ici, sans secret.
+app.get('/api/health', async (req, res) => {
+  const connected = mongoose.connection.readyState === 1;
+  const out = { status: connected ? 'ok' : 'degraded', database: connected ? 'connected' : 'disconnected' };
+  if (!connected) return res.json(out);
+  out.dbName = mongoose.connection.name;
+  try {
+    await mongoose.connection.db.admin().ping();
+    out.ping = 'ok';
+    out.posts = await mongoose.connection.db.collection('posts').countDocuments({}, { maxTimeMS: 5000 });
+    out.profiles = await mongoose.connection.db.collection('profiles').countDocuments({}, { maxTimeMS: 5000 });
+  } catch (err) {
+    out.status = 'degraded';
+    out.queryError = { name: err.name, code: err.code || null, message: String(err.message || err).slice(0, 300) };
+    console.error('❌ Health query error:', err);
+  }
+  res.json(out);
+});
 
 // Sans Mongo, répondre vite en 503 au lieu de laisser Mongoose bufferiser
 // les requêtes jusqu'au timeout du front (écran « serveur met trop de temps »).
