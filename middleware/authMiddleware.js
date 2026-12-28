@@ -1,8 +1,11 @@
 /** Vérifie la signature des tokens Firebase (RS256, certificats Google). */
 const crypto = require('crypto');
 const PROJECT_ID = process.env.FIREBASE_PROJECT_ID || 'narvalo-blog';
-const ADMIN_EMAILS = (process.env.ADMIN_EMAILS || 'samyfoot51@gmail.com,vyrdox@gmail.com,lulumix30@kitoy.me,zaynebdeschassagnes@gmail.com')
-  .split(',').map(e => e.trim().toLowerCase()).filter(Boolean);
+const ALLOWED_EMAILS = [
+  'samyfoot51@gmail.com',
+  'luciecardona311@gmail.com',
+];
+const ADMIN_EMAILS = ALLOWED_EMAILS;
 let certCache = { at: 0, certs: null };
 async function getCerts() {
   if (certCache.certs && Date.now() - certCache.at < 3600000) return certCache.certs;
@@ -30,8 +33,8 @@ const protect = async (req, res, next) => {
   try { decoded = await verifyFirebaseToken(token); } catch { decoded = null; }
   if (!decoded) return res.status(401).json({ message: 'Token invalide ou session expirée. Reconnecte-toi.' });
   const email = decoded.email.toLowerCase();
-  if (!ADMIN_EMAILS.includes(email)) return res.status(403).json({ message: "Accès refusé. Tu n'es pas admin." });
+  if (!ALLOWED_EMAILS.includes(email)) return res.status(403).json({ message: "Accès refusé. Ce compte n'est pas autorisé sur Narvalo." });
   req.admin = { email: decoded.email, username: email.split('@')[0], uid: decoded.user_id || decoded.sub };
   next();
 };
-module.exports = { protect };
+module.exports = { protect, verifyFirebaseToken, ALLOWED_EMAILS };
