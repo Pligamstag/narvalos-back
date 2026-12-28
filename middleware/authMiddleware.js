@@ -4,6 +4,7 @@ const PROJECT_ID = process.env.FIREBASE_PROJECT_ID || 'narvalo-blog';
 const ALLOWED_EMAILS = [
   'samyfoot51@gmail.com',
   'luciecardona311@gmail.com',
+  'leskripter@gmail.com',
 ];
 const ADMIN_EMAILS = ALLOWED_EMAILS;
 let certCache = { at: 0, certs: null };
@@ -34,7 +35,7 @@ const protect = async (req, res, next) => {
   if (!decoded) return res.status(401).json({ message: 'Token invalide ou session expirée. Reconnecte-toi.' });
   const email = decoded.email.toLowerCase();
   if (!ALLOWED_EMAILS.includes(email)) return res.status(403).json({ message: "Accès refusé. Ce compte n'est pas autorisé sur Narvalo." });
-  req.admin = { email: decoded.email, username: email.split('@')[0], uid: decoded.user_id || decoded.sub };
+  req.admin = { email, username: email.split('@')[0], name: decoded.name || email.split('@')[0], avatar: decoded.picture || null, uid: decoded.user_id || decoded.sub, isSuperAdmin: true };
   next();
 };
 module.exports = { protect, verifyFirebaseToken, ALLOWED_EMAILS };
